@@ -9,13 +9,18 @@ export async function GET() {
 export async function POST(request: Request) {
     const body = await request.json();
 
-    if (!body.seq || !body.type) {
-        return NextResponse.json({ error: "缺少 seq 或 type" }, { status: 400 })
+    if (!body.type) {
+        return NextResponse.json({ error: "缺少 type" }, { status: 400 })
     }
+
+    const maxRow = db
+    .prepare("SELECT COALESCE(MAX(seq), 0) AS maxSeq FROM steps")
+    .get();
+    const nextSeq = Number(maxRow?.maxSeq ?? 0) + 1;
 
     const result = db
     .prepare("INSERT INTO steps(seq, type, payload) VALUES (?, ?, ?)")
-    .run(body.seq, body.type, body.payload ?? "");
+    .run(nextSeq, body.type, body.payload ?? "");
 
     const row = db
     .prepare("SELECT * FROM steps WHERE id = ?")
@@ -38,4 +43,23 @@ export async function DELETE(request: Request) {
     }
 
     return NextResponse.json({deleted: id});
+}
+
+export async function PATCH(request: Request) {
+    const body = await request.json();
+
+    if(!body.id || typeof body.payload !== "string"){
+        return NextResponse.json({error: "缺少 id 或 payload"}, { status: 400 });
+    }
+
+    const result = db
+    .prepare("UPDATE steps SET payload = ? WHERE id = ?")
+    .run(body.payload, body.id);
+
+    if (result.changes === 0){
+        return NextResponse.json({ error: "没有这条记录" }, { status: 404 });
+    }
+
+    const row = db.prepare("SELECT * FROM steps WHERE id = ?").get(body.id);
+    return  NextResponse.json(row);
 }
